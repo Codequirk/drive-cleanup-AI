@@ -76,6 +76,57 @@ def get_duplicate_groups():
             'copies': copies
         })
     return groups
+def get_files_by_ids(file_ids):
+    """Returns {id: file_dict} for the given ids that exist in the index."""
+    if not file_ids:
+        return {}
+    conn = get_connection()
+    cur = conn.cursor()
+    placeholders = ','.join('?' * len(file_ids))
+    cur.execute(
+        f'SELECT id, name, size, owned_by_me FROM files WHERE id IN ({placeholders})',
+        list(file_ids)
+    )
+    rows = cur.fetchall()
+    conn.close()
+    return {r[0]: {'id': r[0], 'name': r[1], 'size': r[2], 'owned_by_me': bool(r[3])} for r in rows}
+
+
+def get_copy_ids(name, size):
+    """All ids in the index sharing this (name, size), i.e. every copy of a file."""
+    conn = get_connection()
+    cur = conn.cursor()
+    cur.execute('SELECT id FROM files WHERE name = ? AND size = ?', (name, size))
+    ids = [r[0] for r in cur.fetchall()]
+    conn.close()
+    return ids
+
+
+def delete_files(file_ids):
+    """
+    Removes rows from the LOCAL index only. This never touches Google Drive:
+    it's used after a file was moved to Drive's Trash, so the agent stops
+    seeing it. If the file is later restored from Trash, the next re-index
+    adds it back.
+    """
+    if not file_ids:
+        return
+    conn = get_connection()
+    cur = conn.cursor()
+    cur.executemany('DELETE FROM files WHERE id = ?', [(fid,) for fid in file_ids])
+    conn.commit()
+    conn.close()
+
+
+def get_all_ids():
+    conn = get_connection()
+    cur = conn.cursor()
+    cur.execute('SELECT id FROM files')
+    ids = {r[0] for r in cur.fetchall()}
+    conn.close()
+    return ids
+
+
 def get_all_files():
     conn = get_connection()
     cur = conn.cursor()

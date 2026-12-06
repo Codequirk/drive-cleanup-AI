@@ -1,5 +1,5 @@
 from .auth import get_drive_service
-from .database import init_db, upsert_file
+from .database import init_db, upsert_file, get_all_ids, delete_files
 
 from googleapiclient.errors import HttpError
 
@@ -9,9 +9,11 @@ def fetch_and_store_all_files():
 
     page_token = None
     total = 0
+    seen_ids = set()
 
     while True:
         results = service.files().list(
+            q="trashed=false",  # without this, Drive also returns files already in Trash
             pageSize=1000,
             fields="nextPageToken, files(id, name, size, mimeType, modifiedTime, ownedByMe, shared)",
             pageToken=page_token
@@ -20,6 +22,7 @@ def fetch_and_store_all_files():
         files = results.get('files', [])
         for f in files:
             upsert_file(f)
+            seen_ids.add(f['id'])
             total += 1
 
         page_token = results.get('nextPageToken')
@@ -28,7 +31,13 @@ def fetch_and_store_all_files():
         if not page_token:
             break
 
-    print(f"Done. {total} files indexed into the database.")
+    # Only reached after a COMPLETE listing (an API error above stops before
+    # this), so anything in the index that Drive didn't return has been
+    # trashed or deleted since the last run. Drop it from the local index.
+    stale_ids = get_all_ids() - seen_ids
+    delete_files(stale_ids)
+
+    print(f"Done. {total} files indexed, {len(stale_ids)} stale entries removed.")
 
 
 
