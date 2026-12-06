@@ -18,7 +18,7 @@ Google Drive API ──► drive_fetch.py ──► SQLite (data/drive_index.db)
 |---|---|
 | `src/auth.py` | Google OAuth: reads `credentials.json`, caches the token in `token.json` |
 | `src/drive_fetch.py` | Pages through all Drive files and upserts their metadata into SQLite; also has `trash_file()` |
-| `src/database.py` | SQLite schema, upserts, and duplicate detection done in SQL (`GROUP BY name, size`) |
+| `src/database.py` | SQLite schema, batched upserts, and duplicate detection done in SQL (by MD5 checksum, falling back to name + size for Google Docs/Sheets/Forms) |
 | `src/duplicate_detector.py` | Prints a duplicate report and how much space you could reclaim |
 | `src/graphql_server.py` | GraphQL API with `allFiles`, `largestFiles(limit)` and `duplicateGroups` |
 | `src/agent.py` | Interactive chat agent that queries the API and proposes deletions |
@@ -27,6 +27,7 @@ Google Drive API ──► drive_fetch.py ──► SQLite (data/drive_index.db)
 
 - The agent can only **propose** deletions. Confirmation happens in Python with a real `input()` prompt, so the model can't skip it.
 - Files are moved to **Trash** (recoverable for 30 days), never permanently deleted.
+- Before you're even asked to confirm, the code rejects proposals that include unknown file IDs, files you don't own, or **every** copy of a duplicate (one copy is always kept).
 - Failures are reported for each file, so one bad file doesn't stop the rest of the batch.
 
 ## Setup
@@ -76,12 +77,23 @@ You can also explore the API in your browser at http://127.0.0.1:8000/graphql:
 }
 ```
 
+Re-run `python -m src.drive_fetch` whenever your Drive changes. It also drops files you've trashed or deleted since the last run, and picks up files you've restored from Trash.
+
 ### Example prompts
 
 - *What duplicate files can I safely delete?*
 - *What are my 10 largest files?*
 - *Trash the duplicate "Untitled form" files, keep one copy.*
 
+## Tests
+
+```bash
+pip install -r requirements-dev.txt
+python -m pytest
+```
+
+The tests use a temporary database and a fake Drive API, so they never touch your real Drive or index.
+
 ## Tech stack
 
-Python · Google Drive API v3 · SQLite · Strawberry GraphQL · Uvicorn · Groq (LLM tool calling)
+Python · Google Drive API v3 · SQLite · Strawberry GraphQL · Uvicorn · Groq (LLM tool calling) · pytest

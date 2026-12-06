@@ -12,8 +12,8 @@ def print_report():
 
     for group in duplicate_groups:
         print(f"'{group['name']}' — {group['size']} bytes — {group['copies']} copies:")
-        for file_id, modified in zip(group['ids'], group['modified_times']):
-            print(f"    id={file_id} | modified {modified}")
+        for file_id, name, modified in zip(group['ids'], group['names'], group['modified_times']):
+            print(f"    {name} | id={file_id} | modified {modified}")
 
         total_wasted_bytes += group['size'] * (group['copies'] - 1)
         print()

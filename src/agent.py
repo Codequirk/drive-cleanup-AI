@@ -11,10 +11,31 @@ GRAPHQL_URL = "http://127.0.0.1:8000/graphql"
 MODEL = "qwen/qwen3.6-27b"
 
 
+# One description of the API, used in both the system prompt and the tool
+# definition, so the two can't drift apart.
+GRAPHQL_FIELDS = (
+    "duplicateGroups (name, names, size, copies, ids), "
+    "largestFiles(limit) (id, name, size, mimeType, modifiedTime, ownedByMe, shared), "
+    "allFiles (id, name, size, mimeType, modifiedTime, ownedByMe, shared). "
+    "Duplicates are matched by file checksum, so copies may have different names."
+)
+
+
 def query_graphql(query: str) -> dict:
-    """Tool: sends a GraphQL query to our own server and returns the result."""
-    response = requests.post(GRAPHQL_URL, json={"query": query})
-    return response.json()
+    """Tool: sends a GraphQL query to our own server and returns the result.
+    Errors come back as a result instead of crashing, so the agent can tell
+    the user what went wrong."""
+    try:
+        response = requests.post(GRAPHQL_URL, json={"query": query}, timeout=30)
+        response.raise_for_status()
+        return response.json()
+    except requests.ConnectionError:
+        return {"error": f"Can't reach the GraphQL server at {GRAPHQL_URL}. "
+                         "Start it with: uvicorn src.graphql_server:app --port 8000"}
+    except requests.RequestException as e:
+        return {"error": f"GraphQL request failed: {e}"}
+    except ValueError:
+        return {"error": "GraphQL server returned a response that isn't JSON."}
 
 
 def validate_trash_request(file_ids: list) -> list:
@@ -37,12 +58,11 @@ def validate_trash_request(file_ids: list) -> list:
             problems.append(f"{fid} ('{f['name']}'): you don't own this file, so it won't be trashed.")
 
     checked = set()
-    for f in files.values():
-        key = (f["name"], f["size"])
-        if key in checked:
+    for fid, f in files.items():
+        if fid in checked:
             continue
-        checked.add(key)
-        copies = get_copy_ids(*key)
+        copies = get_copy_ids(fid)  # same checksum (or name + size)
+        checked.update(copies)
         if len(copies) > 1 and requested.issuperset(copies):
             problems.append(
                 f"'{f['name']}': all {len(copies)} copies were selected. Keep at least one."
@@ -96,12 +116,7 @@ TOOLS = [
         "type": "function",
         "function": {
             "name": "query_graphql",
-            "description": (
-                "Query the Drive file index via GraphQL. Available fields: "
-                "duplicateGroups (name, size, copies, ids), "
-                "largestFiles(limit) (id, name, size, mimeType, modifiedTime), "
-                "allFiles (id, name, size, mimeType, modifiedTime)."
-            ),
+            "description": "Query the Drive file index via GraphQL. Available fields: " + GRAPHQL_FIELDS,
             "parameters": {
                 "type": "object",
                 "properties": {
@@ -134,18 +149,36 @@ TOOLS = [
 ]
 
 
+def run_tool(name: str, raw_arguments: str) -> dict:
+    """Runs one tool call from the model. Bad JSON, missing arguments or an
+    unknown tool name come back to the model as an error it can correct,
+    instead of crashing the chat."""
+    try:
+        args = json.loads(raw_arguments or "{}")
+    except json.JSONDecodeError as e:
+        return {"error": f"Tool arguments were not valid JSON: {e}"}
+
+    try:
+        if name == "confirm_and_trash":
+            return confirm_and_trash(args["file_ids"], args.get("reason", "(no reason given)"))
+        if name == "query_graphql":
+            print(f"  Querying: {args['query'].strip()[:80]}...")
+            return query_graphql(args["query"])
+        return {"error": f"Unknown tool '{name}'. Use query_graphql or confirm_and_trash."}
+    except KeyError as e:
+        return {"error": f"Missing required argument {e} for tool '{name}'."}
+
+
 def run_agent(question: str, client: Groq) -> str:
     messages = [
         {
             "role": "system",
             "content": (
                 "You are a Google Drive cleanup assistant. You have access to a "
-                "GraphQL API over the user's Drive file index via query_graphql, Available fields: "
-                "duplicateGroups (name, size, copies, ids), "
-                "largestFiles(limit) (id, name, size, mimeType, modifiedTime, ownedByMe, shared), "
-                "allFiles (id, name, size, mimeType, modifiedTime, ownedByMe, shared). "
+                "GraphQL API over the user's Drive file index via query_graphql. Available fields: "
+                + GRAPHQL_FIELDS + " "
                 "ALWAYS request only the specific fields you need — never fetch all fields "
-                "for all files at once, the dataset is too large for that.and "
+                "for all files at once, the dataset is too large for that. You also have "
                 "a confirm_and_trash tool to propose deleting files (moved to Trash, "
                 "recoverable for 30 days — never permanent). Always explain WHY you're "
                 "recommending something (e.g. 'these 2 files are identical copies'). "
@@ -168,14 +201,7 @@ def run_agent(question: str, client: Groq) -> str:
             return msg.content
 
         for tool_call in msg.tool_calls:
-            args = json.loads(tool_call.function.arguments)
-
-            if tool_call.function.name == "confirm_and_trash":
-                result = confirm_and_trash(**args)
-            else:
-                print(f"  Querying: {args['query'].strip()[:80]}...")
-                result = query_graphql(args["query"])
-
+            result = run_tool(tool_call.function.name, tool_call.function.arguments)
             messages.append(
                 {"role": "tool", "tool_call_id": tool_call.id, "content": json.dumps(result)}
             )

@@ -1,5 +1,5 @@
 from .auth import get_drive_service
-from .database import init_db, upsert_file, get_all_ids, delete_files
+from .database import init_db, upsert_files, get_all_ids, delete_files
 
 from googleapiclient.errors import HttpError
 
@@ -15,15 +15,14 @@ def fetch_and_store_all_files():
         results = service.files().list(
             q="trashed=false",  # without this, Drive also returns files already in Trash
             pageSize=1000,
-            fields="nextPageToken, files(id, name, size, mimeType, modifiedTime, ownedByMe, shared)",
+            fields="nextPageToken, files(id, name, size, mimeType, modifiedTime, ownedByMe, shared, md5Checksum)",
             pageToken=page_token
         ).execute()
 
         files = results.get('files', [])
-        for f in files:
-            upsert_file(f)
-            seen_ids.add(f['id'])
-            total += 1
+        upsert_files(files)  # whole page in one transaction
+        seen_ids.update(f['id'] for f in files)
+        total += len(files)
 
         page_token = results.get('nextPageToken')
         print(f"Indexed {total} files so far...")

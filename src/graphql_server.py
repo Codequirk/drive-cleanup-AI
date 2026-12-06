@@ -1,7 +1,8 @@
 import strawberry
 from strawberry.asgi import GraphQL
-from .database import get_all_files, get_duplicate_groups
-from typing import List, Optional
+from .database import get_all_files, get_duplicate_groups, get_largest_files
+from typing import List
+
 
 @strawberry.type
 class FileType:
@@ -17,37 +18,31 @@ class FileType:
 @strawberry.type
 class DuplicateGroup:
     name: str
+    names: List[str]  # each copy's name; copies with the same checksum can be named differently
     size: int
     copies: int
     ids: List[str]
+
+
+def to_file_type(f: dict) -> FileType:
+    return FileType(**f)
 
 
 @strawberry.type
 class Query:
     @strawberry.field
     def all_files(self) -> List[FileType]:
-        files = get_all_files()
-        return [FileType(
-            id=f['id'], name=f['name'], size=f['size'] or 0,
-            mime_type=f['mime_type'], modified_time=f['modified_time'], owned_by_me=f['owned_by_me'], shared=f['shared']
-            
-        ) for f in files]
+        return [to_file_type(f) for f in get_all_files()]
 
     @strawberry.field
     def duplicate_groups(self) -> List[DuplicateGroup]:
-        groups = get_duplicate_groups()
         return [DuplicateGroup(
-            name=g['name'], size=g['size'], copies=g['copies'], ids=g['ids']
-        ) for g in groups]
+            name=g['name'], names=g['names'], size=g['size'], copies=g['copies'], ids=g['ids']
+        ) for g in get_duplicate_groups()]
 
     @strawberry.field
     def largest_files(self, limit: int = 10) -> List[FileType]:
-        files = get_all_files()
-        sorted_files = sorted(files, key=lambda f: f['size'] or 0, reverse=True)
-        return [FileType(
-            id=f['id'], name=f['name'], size=f['size'] or 0,
-            mime_type=f['mime_type'], modified_time=f['modified_time'], owned_by_me=f['owned_by_me'], shared=f['shared']
-        ) for f in sorted_files[:limit]]
+        return [to_file_type(f) for f in get_largest_files(limit)]
 
 
 schema = strawberry.Schema(query=Query)
