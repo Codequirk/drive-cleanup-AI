@@ -17,7 +17,9 @@ def init_db():
             name TEXT,
             size INTEGER,
             mime_type TEXT,
-            modified_time TEXT
+            modified_time TEXT,
+            owned_by_me INTEGER,
+            shared INTEGER
         )
     ''')
     conn.commit()
@@ -31,31 +33,57 @@ def upsert_file(file_data):
     conn = get_connection()
     cur = conn.cursor()
     cur.execute('''
-        INSERT INTO files (id, name, size, mime_type, modified_time)
-        VALUES (?, ?, ?, ?, ?)
+        INSERT INTO files (id, name, size, mime_type, modified_time, owned_by_me, shared)
+        VALUES (?, ?, ?, ?, ?, ?, ?)
         ON CONFLICT(id) DO UPDATE SET
-            name=excluded.name,
-            size=excluded.size,
-            mime_type=excluded.mime_type,
-            modified_time=excluded.modified_time
+            name=excluded.name, size=excluded.size, mime_type=excluded.mime_type,
+            modified_time=excluded.modified_time, owned_by_me=excluded.owned_by_me,
+            shared=excluded.shared
     ''', (
-        file_data['id'],
-        file_data['name'],
-        int(file_data.get('size', 0) or 0),
-        file_data['mimeType'],
-        file_data['modifiedTime']
+        file_data['id'], file_data['name'], int(file_data.get('size', 0) or 0),
+        file_data['mimeType'], file_data['modifiedTime'],
+        int(file_data.get('ownedByMe', False)), int(file_data.get('shared', False))
     ))
     conn.commit()
     conn.close()
 
-def get_all_files():
-    """Returns every stored file as a list of dicts — used later by duplicate detection."""
+def get_duplicate_groups():
+    """
+    Uses SQL itself to find duplicates — GROUP BY groups rows sharing the
+    same (name, size), HAVING COUNT(*) > 1 keeps only groups with more than
+    one file. This pushes the work to the database engine instead of Python,
+    and only pulls back the duplicate groups, not every row in the table.
+    """
     conn = get_connection()
     cur = conn.cursor()
-    cur.execute('SELECT id, name, size, mime_type, modified_time FROM files')
+    cur.execute('''
+        SELECT name, size, GROUP_CONCAT(id) as ids, GROUP_CONCAT(modified_time) as modified_times, COUNT(*) as copies
+        FROM files
+        WHERE size > 0
+        GROUP BY name, size
+        HAVING COUNT(*) > 1
+    ''')
+    rows = cur.fetchall()
+    conn.close()
+
+    groups = []
+    for name, size, ids, modified_times, copies in rows:
+        groups.append({
+            'name': name,
+            'size': size,
+            'ids': ids.split(','),
+            'modified_times': modified_times.split(','),
+            'copies': copies
+        })
+    return groups
+def get_all_files():
+    conn = get_connection()
+    cur = conn.cursor()
+    cur.execute('SELECT id, name, size, mime_type, modified_time, owned_by_me, shared FROM files')
     rows = cur.fetchall()
     conn.close()
     return [
-        {'id': r[0], 'name': r[1], 'size': r[2], 'mime_type': r[3], 'modified_time': r[4]}
+        {'id': r[0], 'name': r[1], 'size': r[2], 'mime_type': r[3],
+         'modified_time': r[4], 'owned_by_me': bool(r[5]), 'shared': bool(r[6])}
         for r in rows
     ]

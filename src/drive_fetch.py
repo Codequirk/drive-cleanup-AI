@@ -1,6 +1,8 @@
 from .auth import get_drive_service
 from .database import init_db, upsert_file
 
+from googleapiclient.errors import HttpError
+
 def fetch_and_store_all_files():
     service = get_drive_service()
     init_db()
@@ -10,8 +12,8 @@ def fetch_and_store_all_files():
 
     while True:
         results = service.files().list(
-            pageSize=1000,  # Google's max per request
-            fields="nextPageToken, files(id, name, size, mimeType, modifiedTime)",
+            pageSize=1000,
+            fields="nextPageToken, files(id, name, size, mimeType, modifiedTime, ownedByMe, shared)",
             pageToken=page_token
         ).execute()
 
@@ -24,9 +26,21 @@ def fetch_and_store_all_files():
         print(f"Indexed {total} files so far...")
 
         if not page_token:
-            break  # no more pages, we're done
+            break
 
     print(f"Done. {total} files indexed into the database.")
+
+
+
+def trash_file(file_id: str) -> dict:
+    """Moves a file to Trash. Returns success/failure instead of crashing,
+    so one problematic file doesn't stop the rest of a batch."""
+    service = get_drive_service()
+    try:
+        service.files().update(fileId=file_id, body={'trashed': True}).execute()
+        return {"file_id": file_id, "success": True}
+    except HttpError as e:
+        return {"file_id": file_id, "success": False, "error": str(e.reason)}
 
 if __name__ == '__main__':
     fetch_and_store_all_files()
