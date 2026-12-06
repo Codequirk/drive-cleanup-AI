@@ -11,7 +11,9 @@ load_dotenv()
 # Override with GRAPHQL_PORT in .env if 8001 is busy too.
 GRAPHQL_PORT = os.environ.get("GRAPHQL_PORT", "8001")
 GRAPHQL_URL = f"http://127.0.0.1:{GRAPHQL_PORT}/graphql"
-MODEL = "qwen/qwen3.6-27b"
+# Groq retires models regularly: override with GROQ_MODEL in .env.
+# See available ones at https://console.groq.com/docs/models
+MODEL = os.environ.get("GROQ_MODEL", "qwen/qwen3.8-27b")
 
 
 # One description of the API, used in both the system prompt and the tool

@@ -48,6 +48,8 @@ Google Drive API ──► drive_fetch.py ──► SQLite (data/drive_index.db)
    GROQ_API_KEY=your_key_here
    # Optional: if port 8001 is taken, pick another and use it in the uvicorn command too
    # GRAPHQL_PORT=8002
+   # Optional: if the Groq model gets retired, pick a current one from https://console.groq.com/docs/models
+   # GROQ_MODEL=qwen/qwen3.8-27b
    ```
 
 `credentials.json`, `token.json`, `.env` and `data/` are git-ignored. Never commit them.
