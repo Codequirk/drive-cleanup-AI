@@ -83,7 +83,7 @@ def get_duplicate_groups():
     cur.execute(f'''
         SELECT MIN(name), size,
                GROUP_CONCAT(id), GROUP_CONCAT(modified_time),
-               GROUP_CONCAT(name, '{NAME_SEP}'), COUNT(*)
+               GROUP_CONCAT(name, '{NAME_SEP}'), GROUP_CONCAT(owned_by_me), COUNT(*)
         FROM files
         WHERE size > 0
         GROUP BY {DUP_KEY_SQL}
@@ -93,7 +93,7 @@ def get_duplicate_groups():
     conn.close()
 
     groups = []
-    for name, size, ids, modified_times, names, copies in rows:
+    for name, size, ids, modified_times, names, owned, copies in rows:
         groups.append({
             'name': name,
             'size': size,
@@ -101,6 +101,8 @@ def get_duplicate_groups():
             'modified_times': modified_times.split(','),
             # With checksum matching, copies can have different names
             'names': names.split(NAME_SEP),
+            # Per copy, same order as ids: only files you own can be trashed
+            'owned_by_me': [o == '1' for o in owned.split(',')],
             'copies': copies
         })
     return groups

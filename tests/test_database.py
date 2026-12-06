@@ -91,3 +91,13 @@ def test_init_db_adds_checksum_column_to_old_database(tmp_path, monkeypatch):
     database.init_db()
     database.upsert_files([make_file("b", md5="abc")])  # would fail without the column
     assert database.get_all_ids() == {"a", "b"}
+
+
+def test_duplicate_groups_report_ownership_per_copy(db):
+    db.upsert_files([
+        make_file("a", md5="abc", owned=False),
+        make_file("b", md5="abc", owned=True),
+    ])
+    group = db.get_duplicate_groups()[0]
+    owned = dict(zip(group["ids"], group["owned_by_me"]))
+    assert owned == {"a": False, "b": True}

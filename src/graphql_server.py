@@ -22,6 +22,7 @@ class DuplicateGroup:
     size: int
     copies: int
     ids: List[str]
+    owned_by_me: List[bool]  # one per copy, same order as ids
 
 
 def to_file_type(f: dict) -> FileType:
@@ -37,7 +38,8 @@ class Query:
     @strawberry.field
     def duplicate_groups(self) -> List[DuplicateGroup]:
         return [DuplicateGroup(
-            name=g['name'], names=g['names'], size=g['size'], copies=g['copies'], ids=g['ids']
+            name=g['name'], names=g['names'], size=g['size'], copies=g['copies'], ids=g['ids'],
+            owned_by_me=g['owned_by_me']
         ) for g in get_duplicate_groups()]
 
     @strawberry.field

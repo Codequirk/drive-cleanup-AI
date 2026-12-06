@@ -84,3 +84,32 @@ def test_run_tool_handles_unknown_tool():
 def test_query_graphql_when_server_is_down(monkeypatch):
     monkeypatch.setattr(agent, "GRAPHQL_URL", "http://127.0.0.1:9/graphql")
     assert "Can't reach the GraphQL server" in agent.query_graphql("{ allFiles { id } }")["error"]
+
+
+def test_oversized_query_result_is_refused(monkeypatch):
+    monkeypatch.setattr(agent, "query_graphql",
+                        lambda q: {"data": {"allFiles": [{"id": "x" * 100}] * 500}})
+    result = agent.run_tool("query_graphql", json.dumps({"query": "{ allFiles { id } }"}))
+    assert "too large" in result["error"]
+
+
+def test_rate_limit_is_retried(monkeypatch):
+    import groq, httpx
+    calls = []
+
+    class FakeCompletions:
+        def create(self, **kwargs):
+            calls.append(kwargs)
+            if len(calls) == 1:
+                response = httpx.Response(429, headers={"retry-after": "0"},
+                                          request=httpx.Request("POST", "http://x"))
+                raise groq.RateLimitError("rate limited", response=response, body=None)
+            return "ok"
+
+    class FakeClient:
+        chat = type("Chat", (), {"completions": FakeCompletions()})()
+
+    monkeypatch.setattr(agent.time, "sleep", lambda s: None)
+    assert agent.call_model(FakeClient(), []) == "ok"
+    assert len(calls) == 2
+    assert calls[0]["max_tokens"] == agent.MAX_OUTPUT_TOKENS
