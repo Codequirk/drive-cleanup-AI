@@ -7,7 +7,10 @@ from .database import get_files_by_ids, get_copy_ids, delete_files
 from dotenv import load_dotenv
 
 load_dotenv()
-GRAPHQL_URL = "http://127.0.0.1:8000/graphql"
+# Port 8001 by default (8000 is often taken by other dev servers).
+# Override with GRAPHQL_PORT in .env if 8001 is busy too.
+GRAPHQL_PORT = os.environ.get("GRAPHQL_PORT", "8001")
+GRAPHQL_URL = f"http://127.0.0.1:{GRAPHQL_PORT}/graphql"
 MODEL = "qwen/qwen3.6-27b"
 
 
@@ -31,7 +34,7 @@ def query_graphql(query: str) -> dict:
         return response.json()
     except requests.ConnectionError:
         return {"error": f"Can't reach the GraphQL server at {GRAPHQL_URL}. "
-                         "Start it with: uvicorn src.graphql_server:app --port 8000"}
+                         f"Start it with: uvicorn src.graphql_server:app --port {GRAPHQL_PORT}"}
     except requests.RequestException as e:
         return {"error": f"GraphQL request failed: {e}"}
     except ValueError:

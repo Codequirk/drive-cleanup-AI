@@ -46,6 +46,8 @@ Google Drive API ──► drive_fetch.py ──► SQLite (data/drive_index.db)
 3. **Groq key:** create a `.env` file in the project root:
    ```
    GROQ_API_KEY=your_key_here
+   # Optional: if port 8001 is taken, pick another and use it in the uvicorn command too
+   # GRAPHQL_PORT=8002
    ```
 
 `credentials.json`, `token.json`, `.env` and `data/` are git-ignored. Never commit them.
@@ -62,13 +64,13 @@ python -m src.drive_fetch
 python -m src.duplicate_detector
 
 # 3. Start the GraphQL server (leave it running)
-uvicorn src.graphql_server:app --port 8000
+uvicorn src.graphql_server:app --port 8001
 
 # 4. In a second terminal, start the agent
 python -m src.agent
 ```
 
-You can also explore the API in your browser at http://127.0.0.1:8000/graphql:
+You can also explore the API in your browser at http://127.0.0.1:8001/graphql:
 
 ```graphql
 {
